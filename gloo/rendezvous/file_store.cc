@@ -16,7 +16,6 @@
 #include <string.h>
 #include <array>
 #include <fstream>
-#include <functional>
 #include <iostream>
 #include <thread>
 
@@ -49,8 +48,18 @@ std::string FileStore::realPath(const std::string& path) {
 }
 
 static std::string encodeName(const std::string& name) {
-  static std::hash<std::string> hashFn;
-  return std::to_string(hashFn(name));
+  // Hex-encode the key so that the mapping from key to file name is injective
+  // and the result only contains characters that are safe in a file name.
+  // std::hash must not be used here: it is not collision resistant, so two
+  // distinct keys could map to the same file.
+  static const char hexChars[] = "0123456789abcdef";
+  std::string encoded;
+  encoded.reserve(name.size() * 2);
+  for (unsigned char c : name) {
+    encoded.push_back(hexChars[c >> 4]);
+    encoded.push_back(hexChars[c & 0x0f]);
+  }
+  return encoded;
 }
 
 std::string FileStore::tmpPath(const std::string& name) {
@@ -62,17 +71,53 @@ std::string FileStore::objectPath(const std::string& name) {
 }
 
 void FileStore::set(const std::string& key, const std::vector<char>& data) {
-  auto tmp = tmpPath(key);
   auto path = objectPath(key);
 
   // Save file path
   keyFilePaths_.emplace_back(path);
 
+#ifndef _WIN32
+  // Write the payload to a uniquely named temporary file, then atomically
+  // publish it to its final location with link(2). Writing to a temporary
+  // file first ensures readers never observe a partially written object.
+  // link(2) fails with EEXIST if the destination already exists, so the
+  // existence check and the publish are a single atomic operation. This
+  // closes the check-then-act race left open by an existence check followed
+  // by rename(2), which would silently overwrite a pre-existing file.
+  std::string tmp = basePath_ + "/.tmpXXXXXX";
+  std::vector<char> tmpl(tmp.begin(), tmp.end());
+  tmpl.push_back('\0');
+  int fd = mkstemp(tmpl.data());
+  GLOO_ENFORCE_NE(fd, -1, "mkstemp: ", strerror(errno));
+  tmp.assign(tmpl.data());
+
+  size_t written = 0;
+  while (written < data.size()) {
+    auto rv = write(fd, data.data() + written, data.size() - written);
+    if (rv < 0) {
+      auto err = errno;
+      close(fd);
+      unlink(tmp.c_str());
+      GLOO_ENFORCE(false, "write: ", strerror(err));
+    }
+    written += static_cast<size_t>(rv);
+  }
+  close(fd);
+
+  auto rv = link(tmp.c_str(), path.c_str());
+  auto err = errno;
+  unlink(tmp.c_str());
+  if (rv != 0) {
+    GLOO_ENFORCE(err != EEXIST, "File already exists: ", path);
+    GLOO_ENFORCE_EQ(rv, 0, "link: ", strerror(err));
+  }
+#else
+  auto tmp = tmpPath(key);
+
   {
-    // Fail if the key already exists. This implementation is not race free.
-    // A race free solution would need to atomically create the file 'path'
-    // using an API that fails if the file exists (not provided by STL). If
-    // created successfully, rename the temp file as below.
+    // Fail if the key already exists. On Windows this implementation is not
+    // race free: link(2)/mkstemp(3) are unavailable, so fall back to an
+    // existence check followed by rename.
     std::ifstream ifs(path.c_str());
     GLOO_ENFORCE(!ifs.is_open(), "File already exists: ", path);
   }
@@ -92,6 +137,7 @@ void FileStore::set(const std::string& key, const std::vector<char>& data) {
   // Atomically move result to final location
   auto rv = rename(tmp.c_str(), path.c_str());
   GLOO_ENFORCE_EQ(rv, 0, "rename: ", strerror(errno));
+#endif
 }
 
 std::vector<char> FileStore::get(const std::string& key) {
