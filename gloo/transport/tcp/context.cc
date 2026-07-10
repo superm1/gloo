@@ -143,6 +143,12 @@ void Context::createAndConnectAllPairs(std::shared_ptr<IStore> store) {
       const auto& pair = pairs_[i];
       auto remoteDeviceAddr =
           Address(remoteRankInfo.addressBytes).getSockaddr();
+      if (!useRankAsSeqNum) {
+        // pairIdentifiers is sized from the peer-published rank blob; guard
+        // against a truncated vector before indexing it.
+        GLOO_ENFORCE_GT(
+            remoteRankInfo.pairIdentifiers.size(), static_cast<size_t>(rank));
+      }
       auto remoteAddr = Address(
           remoteDeviceAddr,
           useRankAsSeqNum ? (sequence_number_t)rank
