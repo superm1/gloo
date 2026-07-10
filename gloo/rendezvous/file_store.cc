@@ -48,6 +48,11 @@ std::string FileStore::realPath(const std::string& path) {
   return std::string(buf.data());
 }
 
+// Upper bound on the size of a value stored in the file store. Rendezvous
+// blobs are small; this guards against corrupt, special (e.g. FIFO), or
+// oversized files leading to an unbounded allocation.
+constexpr std::streamoff kMaxBlobSize = 1LL << 30; // 1 GiB
+
 static std::string encodeName(const std::string& name) {
   static std::hash<std::string> hashFn;
   return std::to_string(hashFn(name));
@@ -107,8 +112,15 @@ std::vector<char> FileStore::get(const std::string& key) {
         false, "File cannot be opened: ", path, " (", ifs.rdstate(), ")");
   }
   ifs.seekg(0, std::ios::end);
-  size_t n = ifs.tellg();
-  GLOO_ENFORCE_GT(n, 0);
+  const std::streamoff pos = ifs.tellg();
+  GLOO_ENFORCE(
+      pos > 0 && pos <= kMaxBlobSize,
+      "Invalid file size: ",
+      pos,
+      " (",
+      path,
+      ")");
+  const size_t n = static_cast<size_t>(pos);
   result.resize(n);
   ifs.seekg(0);
   ifs.read(result.data(), n);
