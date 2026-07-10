@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "gloo/algorithm.h"
+#include "gloo/common/logging.h"
 #include "gloo/context.h"
 
 namespace gloo {
@@ -31,6 +32,11 @@ class AllreduceRing : public Algorithm {
         fn_(fn) {
     inbox_ = static_cast<T*>(malloc(bytes_));
     outbox_ = static_cast<T*>(malloc(bytes_));
+    GLOO_ENFORCE(
+        bytes_ == 0 || (inbox_ != nullptr && outbox_ != nullptr),
+        "Failed to allocate ",
+        bytes_,
+        " bytes");
 
     if (this->contextSize_ == 1) {
       return;
@@ -114,8 +120,8 @@ class AllreduceRing : public Algorithm {
 
  protected:
   std::vector<T*> ptrs_;
-  const int count_;
-  const int bytes_;
+  const size_t count_;
+  const size_t bytes_;
   const ReductionFunction<T>* fn_;
 
   T* inbox_;

@@ -471,11 +471,11 @@ class AllreduceBcube : public Algorithm {
   /**
    * Total number of elements to process
    */
-  const int totalNumElems_{0};
+  const size_t totalNumElems_{0};
   /**
    * Total number of bytes to process
    */
-  const int bytes_{0};
+  const size_t bytes_{0};
   /**
    * Total number of steps
    */

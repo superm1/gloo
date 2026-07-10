@@ -363,8 +363,8 @@ class AllreduceHalvingDoubling : public Algorithm {
 
  protected:
   std::vector<T*> ptrs_;
-  const int count_;
-  const int bytes_;
+  const size_t count_;
+  const size_t bytes_;
   const size_t steps_;
   const size_t chunks_;
   const size_t chunkSize_;

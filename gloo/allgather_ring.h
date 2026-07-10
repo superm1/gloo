@@ -72,7 +72,7 @@ class AllgatherRing : public Algorithm {
       // We start every iteration by sending local buffer.
       int inRank = rank;
       for (int round = 0; round < numRounds; round++) {
-        const int sendOffset = inRank * inputStride_ + i * count_;
+        const size_t sendOffset = inRank * inputStride_ + i * count_;
         sendDataBuf_->send(
             sendOffset * sizeof(T), bytes_, sendOffset * sizeof(T));
         recvDataBuf_->waitRecv();
@@ -94,9 +94,9 @@ class AllgatherRing : public Algorithm {
  private:
   const std::vector<const T*> inPtrs_;
   T* outPtr_;
-  const int count_;
-  const int bytes_;
-  const int inputStride_;
+  const size_t count_;
+  const size_t bytes_;
+  const size_t inputStride_;
 
   std::unique_ptr<transport::Pair>& leftPair_;
   std::unique_ptr<transport::Pair>& rightPair_;
