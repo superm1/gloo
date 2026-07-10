@@ -278,6 +278,12 @@ class Pair : public ::gloo::transport::Pair {
   // Closes handle_, if applicable.
   // Assumes the caller holds the instance lock.
   void closeWhileHoldingPairLock();
+
+  // Handles malformed or unexpected data received from the peer.
+  // Records the error and closes the pair instead of aborting or
+  // throwing on the event loop thread.
+  // Assumes the caller holds the instance lock.
+  void signalIoFailureWhileHoldingPairLock(const std::string& msg);
 };
 
 } // namespace uv

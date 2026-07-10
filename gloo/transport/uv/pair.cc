@@ -8,6 +8,7 @@
 
 #include <gloo/transport/uv/pair.h>
 
+#include <cerrno>
 #include <cstring>
 #include <iostream>
 
@@ -219,13 +220,23 @@ void Pair::onRead(const libuv::ReadEvent& event, const libuv::TCP&) {
   // Capture total number of bytes read for the current operation.
   op.nread += event.length;
 
+  // The preamble opcode, tag, and byte counts below are read directly
+  // off the wire and are fully controlled by the remote peer. They
+  // must never be enforced with GLOO_ENFORCE/FAIL, as that would abort
+  // or throw on the event loop thread and let a single malicious or
+  // buggy peer take down the entire process. Treat any unexpected
+  // value as an I/O failure that closes just this pair.
   const auto opcode = op.getOpcode();
   if (opcode == Op::SEND_UNBOUND_BUFFER) {
     // Remote side is sending data; find pending recv operation
     // and read into the associated unbound buffer.
     if (!op.buf) {
       auto it = localPendingRecv_.find(op.preamble.tag);
-      GLOO_ENFORCE(it != localPendingRecv_.end());
+      if (it == localPendingRecv_.end()) {
+        signalIoFailureWhileHoldingPairLock(GLOO_ERROR_MSG(
+            "Unexpected SEND_UNBOUND_BUFFER for tag ", op.preamble.tag));
+        return;
+      }
 
       // Ensure queue of pending recv operations is not empty.
       auto& queue = it->second;
@@ -251,16 +262,30 @@ void Pair::onRead(const libuv::ReadEvent& event, const libuv::TCP&) {
       }
     }
 
-    GLOO_ENFORCE(op.nread == op.preamble.nbytes);
+    if (op.nread != op.preamble.nbytes) {
+      signalIoFailureWhileHoldingPairLock(GLOO_ERROR_MSG(
+          "Unexpected number of bytes for SEND_UNBOUND_BUFFER"));
+      return;
+    }
     onSendUnboundBuffer(op);
   } else if (opcode == Op::NOTIFY_SEND_READY) {
-    GLOO_ENFORCE(op.nread == op.preamble.nbytes);
+    if (op.nread != op.preamble.nbytes) {
+      signalIoFailureWhileHoldingPairLock(
+          GLOO_ERROR_MSG("Unexpected number of bytes for NOTIFY_SEND_READY"));
+      return;
+    }
     onNotifySendReady(op);
   } else if (opcode == Op::NOTIFY_RECV_READY) {
-    GLOO_ENFORCE(op.nread == op.preamble.nbytes);
+    if (op.nread != op.preamble.nbytes) {
+      signalIoFailureWhileHoldingPairLock(
+          GLOO_ERROR_MSG("Unexpected number of bytes for NOTIFY_RECV_READY"));
+      return;
+    }
     onNotifyRecvReady(op);
   } else {
-    FAIL("Unexpected opcode: ", opcode);
+    signalIoFailureWhileHoldingPairLock(
+        GLOO_ERROR_MSG("Unexpected opcode: ", opcode));
+    return;
   }
 
   // Reset read operation and issue read for the next preamble.
@@ -543,6 +568,19 @@ bool Pair::tryRecv(
   localPendingRecv_[tag].emplace_back(std::move(buf), offset, nbytes);
   sendNotifyRecvReady(tag, nbytes);
   return true;
+}
+
+// Handle malformed or unexpected data received from the peer.
+//
+// Threading: called from event loop thread.
+// Locking requirements: caller must hold instance mutex.
+//
+void Pair::signalIoFailureWhileHoldingPairLock(const std::string& msg) {
+  GLOO_ERROR(msg);
+  if (errno_ == 0) {
+    errno_ = ECONNABORTED;
+  }
+  closeWhileHoldingPairLock();
 }
 
 void Pair::closeWhileHoldingPairLock() {
