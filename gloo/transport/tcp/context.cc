@@ -375,16 +375,25 @@ Rank::Rank(const std::vector<char>& bytes) {
   size_t bytesOffset = 0;
   // hostname
   size_t hostnameSz;
+  GLOO_ENFORCE_GE(bytes.size(), sizeof(hostnameSz), "Rank blob too short");
   std::memcpy(&hostnameSz, bytes.data(), sizeof(hostnameSz));
-  hostname = std::string(bytes.data() + sizeof(hostnameSz), hostnameSz);
-  bytesOffset += sizeof(hostnameSz) + hostnameSz;
+  bytesOffset += sizeof(hostnameSz);
+  GLOO_ENFORCE_LE(
+      hostnameSz, bytes.size() - bytesOffset, "hostname length out of bounds");
+  hostname = std::string(bytes.data() + bytesOffset, hostnameSz);
+  bytesOffset += hostnameSz;
   // address
   size_t addrSz;
+  GLOO_ENFORCE_GE(
+      bytes.size() - bytesOffset, sizeof(addrSz), "Rank blob too short");
   std::memcpy(&addrSz, bytes.data() + bytesOffset, sizeof(addrSz));
-  auto beginIter = bytes.begin() + bytesOffset + sizeof(addrSz);
+  bytesOffset += sizeof(addrSz);
+  GLOO_ENFORCE_LE(
+      addrSz, bytes.size() - bytesOffset, "address length out of bounds");
+  auto beginIter = bytes.begin() + bytesOffset;
   auto endIter = beginIter + addrSz;
   addressBytes = std::vector<char>(beginIter, endIter);
-  bytesOffset += sizeof(addrSz) + addrSz;
+  bytesOffset += addrSz;
   // pair identifiers
   size_t pairIdChunkSz = bytes.size() - bytesOffset;
   if (pairIdChunkSz) {
