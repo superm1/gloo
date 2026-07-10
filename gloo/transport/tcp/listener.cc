@@ -134,6 +134,14 @@ void Listener::haveConnection(
   // If we don't yet have a callback for this sequence number, persist socket.
   auto it = seqToCallback_.find(seq);
   if (it == seqToCallback_.end()) {
+    // Bound the number of unmatched connections we stash. Sequence numbers
+    // are supplied by the connecting peer, so without a cap a remote peer
+    // can drive unbounded memory and file descriptor growth by opening
+    // connections with sequence numbers that never get claimed.
+    if (seqToSocket_.size() >= kMaxPendingSockets) {
+      socket.reset(); // drop unsolicited connection
+      return;
+    }
     seqToSocket_.emplace(seq, std::move(socket));
     return;
   }

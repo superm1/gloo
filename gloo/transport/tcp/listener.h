@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <list>
 #include <unordered_map>
 
@@ -33,6 +34,13 @@ class Listener final : public Handler {
       std::function<void(std::shared_ptr<Socket> socket, const Error& error)>;
 
   static constexpr int kBacklog = -1; // allow somaxconn
+
+  // Upper bound on the number of unmatched inbound connections stashed
+  // while waiting for a local pair to claim them. Connections carry a
+  // peer-supplied sequence number and are parked here until matched, so
+  // an unbounded map lets a remote peer exhaust memory and file
+  // descriptors. Excess unsolicited connections are dropped.
+  static constexpr std::size_t kMaxPendingSockets = 4096;
 
   Listener(std::shared_ptr<Loop> loop, const attr& attr);
 
