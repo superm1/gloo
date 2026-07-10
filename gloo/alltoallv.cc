@@ -22,8 +22,9 @@ static void splitOffsetsAndLengths(
     std::vector<size_t>& offsets,
     std::vector<size_t>& lengths) {
   size_t offset = 0;
-  for (size_t elements : elementsPerRank) {
-    size_t length = elements * elementSize;
+  for (int64_t elements : elementsPerRank) {
+    GLOO_ENFORCE_GE(elements, 0, "negative element count");
+    size_t length = static_cast<size_t>(elements) * elementSize;
     offsets.push_back(offset);
     lengths.push_back(length);
     offset += length;

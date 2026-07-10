@@ -90,6 +90,18 @@ INSTANTIATE_TEST_CASE_P(
         ::testing::ValuesIn(kTransportsForFunctionAlgorithms),
         ::testing::Values(1, 2, 4, 7),
         ::testing::Values(4, 100, 1000, 10000)));
+
+// A negative element count must be rejected rather than silently wrapping to a
+// huge size_t when the split offsets and lengths are computed.
+TEST_F(AlltoallvTest, NegativeElementCountThrows) {
+  spawn(Transport::TCP, 2, [&](std::shared_ptr<Context> context) {
+    std::vector<int64_t> data(8);
+    std::vector<int64_t> elementsPerRank({-1, 1});
+    AlltoallvOptions opts(context);
+    EXPECT_THROW(
+        opts.setInput(data.data(), elementsPerRank), ::gloo::EnforceNotMet);
+  });
+}
 } // namespace
 } // namespace test
 } // namespace gloo
