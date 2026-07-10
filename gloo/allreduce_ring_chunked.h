@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "gloo/algorithm.h"
+#include "gloo/common/logging.h"
 #include "gloo/context.h"
 
 namespace gloo {
@@ -41,8 +42,12 @@ class AllreduceRingChunked : public Algorithm {
     chunkBytes_ = chunkSize_ * sizeof(T);
 
     // Allocate inboxes
+    // The inboxes are registered as receive buffers of chunkBytes_ each, so
+    // they must be at least that large; chunkBytes_ can exceed bytes_ when
+    // count_ is small because chunkSize_ is clamped to a minimum.
     for (int i = 0; i < 2; i++) {
-      inbox_[i] = static_cast<T*>(malloc(bytes_));
+      inbox_[i] = static_cast<T*>(malloc(chunkBytes_));
+      GLOO_ENFORCE(inbox_[i] != nullptr, "malloc failed");
     }
 
     if (count_ == 0 || this->contextSize_ == 1) {
