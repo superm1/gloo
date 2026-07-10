@@ -24,6 +24,7 @@ void gather(GatherOptions& opts) {
   // Sanity checks
   GLOO_ENFORCE(opts.elementSize > 0);
   GLOO_ENFORCE(in != nullptr);
+  GLOO_ENFORCE(opts.root >= 0 && opts.root < context->size);
 
   if (context->rank == opts.root) {
     const size_t chunkSize = in->size;

@@ -123,6 +123,18 @@ TEST_F(GathervTest, TestTimeout) {
   });
 }
 
+// An out-of-range root must be rejected rather than being used to index rank
+// metadata or send to a non-existent rank.
+TEST_F(GathervTest, InvalidRootThrows) {
+  spawn(Transport::TCP, 2, [&](std::shared_ptr<Context> context) {
+    std::vector<uint64_t> input(1);
+    GathervOptions opts(context);
+    opts.setRoot(context->size); // out of range: valid roots are [0, size)
+    opts.setInput(input.data(), 1);
+    EXPECT_THROW(gatherv(opts), ::gloo::EnforceNotMet);
+  });
+}
+
 } // namespace
 } // namespace test
 } // namespace gloo

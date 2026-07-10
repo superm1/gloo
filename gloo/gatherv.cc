@@ -77,6 +77,7 @@ void gatherv(GathervOptions& opts) {
   // Sanity checks
   GLOO_ENFORCE(opts.elementSize > 0);
   GLOO_ENFORCE(in != nullptr);
+  GLOO_ENFORCE(opts.root >= 0 && opts.root < context->size);
 
   if (context->rank == opts.root) {
     size_t offset = 0;
@@ -99,8 +100,9 @@ void gatherv(GathervOptions& opts) {
       out->waitRecv(opts.timeout);
     }
   } else {
-    size_t sendLength = opts.elementSize * opts.elementsPerRank[context->rank];
-    GLOO_ENFORCE_GE(in->size, sendLength);
+    // Non-root ranks do not populate elementsPerRank (setOutput is root-only),
+    // so derive the send length from the local input buffer.
+    const size_t sendLength = in->size;
     in->send(opts.root, slot, 0, sendLength);
     in->waitSend(opts.timeout);
   }
