@@ -34,6 +34,13 @@ namespace uv {
 
 namespace {
 
+// Upper bound on the number of unclaimed incoming connections that may be
+// stashed while waiting for the local pair to call `connect`. Incoming
+// connections are keyed on a peer-supplied sequence number, so without a
+// limit a remote peer could exhaust memory and file descriptors by opening
+// many connections that are never claimed.
+constexpr size_t kMaxPendingConnections = 1000;
+
 // RAII wrapper for libuv network interface address acquisition.
 class InterfaceAddresses {
  public:
@@ -341,6 +348,12 @@ void Device::connectAsListenerCallback(
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = pendingConnectCallbacks_.find(seq);
     if (it == pendingConnectCallbacks_.end()) {
+      // Drop the connection if there is no matching connect callback and the
+      // stash is already full, to avoid unbounded growth driven by a remote
+      // peer supplying arbitrary sequence numbers.
+      if (pendingConnections_.size() >= kMaxPendingConnections) {
+        return;
+      }
       pendingConnections_.emplace(seq, std::move(pendingConnection));
       return;
     }
