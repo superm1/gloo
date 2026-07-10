@@ -113,9 +113,17 @@ void Context::connectFullMesh(std::shared_ptr<transport::Device>& dev) {
     GLOO_THROW_IO_EXCEPTION("MPI_Allreduce: ", rv);
   }
 
+  // Reject implausible address sizes to avoid overflow in the buffer
+  // allocations below; a single rank could otherwise report an
+  // arbitrarily large maxLength through the MPI_MAX reduction.
+  GLOO_ENFORCE_LE(
+      maxLength,
+      transport::Address::kMaxByteSize,
+      "Peer reported implausible address size");
+
   // Prepare input and output
-  std::vector<char> in(size * maxLength);
-  std::vector<char> out(size * size * maxLength);
+  std::vector<char> in(static_cast<size_t>(size) * maxLength);
+  std::vector<char> out(static_cast<size_t>(size) * size * maxLength);
   for (int i = 0; i < size; i++) {
     if (i == rank) {
       continue;
