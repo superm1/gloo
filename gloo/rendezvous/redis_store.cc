@@ -8,6 +8,7 @@
 
 #include "gloo/rendezvous/redis_store.h"
 
+#include <cstdlib>
 #include <thread>
 
 #include "gloo/common/error.h"
@@ -23,6 +24,24 @@ RedisStore::RedisStore(const std::string& host, int port) {
   GLOO_ENFORCE(redis_ != nullptr);
   if (redis_->err != 0) {
     GLOO_THROW_IO_EXCEPTION("Connecting to Redis: ", redis_->errstr);
+  }
+
+  // Authenticate when a password is provided via the environment. Fail closed
+  // if authentication is requested but does not succeed, so that the store is
+  // never used against an unexpectedly open server.
+  const char* password = std::getenv("GLOO_REDIS_PASSWORD");
+  if (password != nullptr && password[0] != '\0') {
+    void* ptr = redisCommand(redis_, "AUTH %s", password);
+    if (ptr == nullptr) {
+      GLOO_THROW_IO_EXCEPTION("Redis AUTH: ", redis_->errstr);
+    }
+    redisReply* reply = static_cast<redisReply*>(ptr);
+    if (reply->type == REDIS_REPLY_ERROR) {
+      std::string error(reply->str, reply->len);
+      freeReplyObject(reply);
+      GLOO_THROW_IO_EXCEPTION("Redis AUTH failed: ", error);
+    }
+    freeReplyObject(reply);
   }
 }
 
