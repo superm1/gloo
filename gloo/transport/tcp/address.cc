@@ -25,6 +25,7 @@ Address::Address(struct sockaddr_storage ss, sequence_number_t seq) {
 }
 
 Address::Address(const struct sockaddr* addr, size_t addrlen) {
+  GLOO_ENFORCE_LE(addrlen, sizeof(impl_.ss));
   memcpy(&impl_.ss, addr, addrlen);
 }
 
