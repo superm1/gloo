@@ -31,6 +31,8 @@ std::string getHostname() {
   // Get Hostname using syscall
   char hostname[HOSTNAME_MAX_SIZE]; // NOLINT
   int rv = gethostname(hostname, HOSTNAME_MAX_SIZE);
+  // gethostname() may not NUL-terminate if the hostname is too long.
+  hostname[HOSTNAME_MAX_SIZE - 1] = '\0';
   if (rv != 0) {
     throw std::system_error(errno, std::system_category());
   }
