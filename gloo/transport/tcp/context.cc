@@ -68,9 +68,12 @@ void Context::createAndConnectAllPairs(std::shared_ptr<IStore> store) {
   std::vector<ssize_t> pairIdentifiers;
   for (int i = 0; i < size; i++) {
     const auto& pair = createPair(i, useRankAsSeqNum);
-    if (!useRankAsSeqNum && !device_->isLazyInit()) {
-      // Need to preserve the order of the pair identifiers if we are not using
-      // the rank as seq number
+    if (!useRankAsSeqNum) {
+      // Preserve the order of the pair identifiers (index == remote rank) so a
+      // peer can look up the sequence number this rank listens on for it. These
+      // are published for both eager and lazy init: the sequence numbers are
+      // unpredictable, and a lazily-connecting peer needs them to present the
+      // right token instead of falling back to the (guessable) rank number.
       pairIdentifiers.emplace_back(
           static_cast<Pair*>(pair.get())->address().getSeq());
     }
@@ -188,7 +191,16 @@ std::unique_ptr<transport::Pair>& Context::getPair(int rank) {
     Rank remoteRankInfo(remoteRankInfoBytes);
 
     auto remoteDeviceAddr = Address(remoteRankInfo.addressBytes).getSockaddr();
-    auto remoteAddr = Address(remoteDeviceAddr, this->rank);
+    // The token a peer listens on for our connection is the pair identifier it
+    // published for us, not our rank. Using it keeps the token unpredictable so
+    // an unrelated party that can reach the listener cannot guess it and claim
+    // the pair's slot. Fall back to the rank when rank-as-sequence-number mode
+    // is enabled or the peer published no identifiers.
+    const sequence_number_t remoteSeq =
+        (useRankAsSeqNumber() || remoteRankInfo.pairIdentifiers.empty())
+        ? static_cast<sequence_number_t>(this->rank)
+        : remoteRankInfo.pairIdentifiers[this->rank];
+    auto remoteAddr = Address(remoteDeviceAddr, remoteSeq);
     // Actual connection happens asynchronously.
     pair->connect(remoteAddr.bytes());
   }

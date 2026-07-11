@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <list>
+#include <random>
 #include <unordered_map>
 
 #include <gloo/transport/tcp/address.h>
@@ -66,12 +67,21 @@ class Listener final : public Handler {
   std::shared_ptr<std::atomic<bool>> closed_{
       std::make_shared<std::atomic<bool>>(false)};
 
-  // Address of this listener and the sequence number for the next
-  // connection. Sequence numbers are written by a peer right after
-  // establishing a new connection and used locally to match a new
-  // connection to a pair instance.
+  // Address of this listener. Sequence numbers are written by a peer
+  // right after establishing a new connection and used locally to match
+  // a new connection to a pair instance.
   Address addr_;
-  sequence_number_t seq_{0};
+
+  // Source of unpredictable sequence numbers. The sequence number also
+  // acts as the token a connecting peer must present to be matched to a
+  // pair, so it is drawn at random rather than handed out sequentially:
+  // a predictable value would let anyone able to reach the listener
+  // claim a pair's slot before its legitimate peer connects.
+  std::mt19937_64 rng_;
+
+  // Return an unpredictable sequence number that is not currently
+  // outstanding. Caller must hold mutex_.
+  sequence_number_t nextSequenceNumber();
 
   // Called when we've read a sequence number from a new socket.
   void haveConnection(std::shared_ptr<Socket> socket, sequence_number_t seq);

@@ -11,6 +11,9 @@
 #include <netinet/tcp.h>
 #include <string.h>
 
+#include <limits>
+#include <random>
+
 #include <gloo/common/common.h>
 #include <gloo/common/logging.h>
 #include <gloo/common/utils.h>
@@ -34,6 +37,7 @@ Listener::Listener(std::shared_ptr<Loop> loop, const attr& attr)
   listener_->listen(kBacklog);
   addr_ = listener_->sockName();
   useRankAsSeqNumber_ = useRankAsSeqNumber();
+  rng_.seed(std::random_device{}());
 
   // Register with loop for readability events.
   loop_->registerDescriptor(listener_->fd(), EPOLLIN, this);
@@ -100,7 +104,7 @@ Address Listener::nextAddress() {
   GLOO_ENFORCE(
       !useRankAsSeqNumber_,
       "Listener cannot use internal sequence with enabled option to use rank as sequence number");
-  return Address(addr_.getSockaddr(), seq_++);
+  return Address(addr_.getSockaddr(), nextSequenceNumber());
 }
 
 Address Listener::nextAddress(int seq) {
@@ -108,6 +112,22 @@ Address Listener::nextAddress(int seq) {
       useRankAsSeqNumber_,
       "Listener must be setup to use rank as sequence number");
   return Address(addr_.getSockaddr(), seq);
+}
+
+sequence_number_t Listener::nextSequenceNumber() {
+  // Draw a non-negative, unpredictable sequence number that is not
+  // already outstanding. A connection is matched to a pair purely by
+  // this number, so it must be unguessable to stop a peer that can reach
+  // the listener from claiming a pair's slot; drawing from the full
+  // non-negative range leaves it computationally infeasible to guess.
+  std::uniform_int_distribution<sequence_number_t> dist(
+      0, std::numeric_limits<sequence_number_t>::max());
+  for (;;) {
+    const sequence_number_t seq = dist(rng_);
+    if (seqToCallback_.count(seq) == 0 && seqToSocket_.count(seq) == 0) {
+      return seq;
+    }
+  }
 }
 
 void Listener::waitForConnection(sequence_number_t seq, connect_callback_t fn) {
