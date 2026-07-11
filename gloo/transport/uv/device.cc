@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
+#include <random>
 #include <sstream>
 
 #include <uv.h> // @manual
@@ -215,6 +217,8 @@ Device::Device(const struct attr& attr) : attr_(attr) {
   listener_->listen();
   addr_ = Address(listener_->sockname());
 
+  rng_.seed(std::random_device{}());
+
   // Run uv_run on private thread.
   thread_.reset(new std::thread([this] {
     setThreadName("gloo_uv_loop");
@@ -249,7 +253,24 @@ std::shared_ptr<transport::Context> Device::createContext(int rank, int size) {
 
 Address Device::nextAddress() {
   std::lock_guard<std::mutex> guard(mutex_);
-  return addr_.withSeq(addressSequence_++);
+  return addr_.withSeq(nextSequenceNumber());
+}
+
+Address::sequence_type Device::nextSequenceNumber() {
+  // Draw a non-negative, unpredictable sequence number that is not
+  // already outstanding. A connection is matched to a pair purely by
+  // this number, so it must be unguessable to stop a peer that can reach
+  // the listener from claiming a pair's slot; drawing from the full
+  // non-negative range leaves it computationally infeasible to guess.
+  std::uniform_int_distribution<Address::sequence_type> dist(
+      0, std::numeric_limits<Address::sequence_type>::max());
+  for (;;) {
+    const Address::sequence_type seq = dist(rng_);
+    if (pendingConnections_.count(seq) == 0 &&
+        pendingConnectCallbacks_.count(seq) == 0) {
+      return seq;
+    }
+  }
 }
 
 void Device::connect(

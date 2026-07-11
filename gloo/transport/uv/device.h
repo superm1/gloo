@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -158,8 +159,17 @@ class Device : public ::gloo::transport::Device,
   // The address of the listening socket.
   Address addr_;
 
-  // A sequence number used to give every pair a unique address,
-  Address::sequence_type addressSequence_ = 0;
+  // Source of unpredictable sequence numbers used to give every pair a
+  // unique address. The sequence number also acts as the token a
+  // connecting peer must present to be matched to a pair, so it is drawn
+  // at random rather than handed out sequentially: a predictable value
+  // would let anyone able to reach the listener claim a pair's slot
+  // before its legitimate peer connects.
+  std::mt19937 rng_;
+
+  // Return an unpredictable sequence number that is not currently
+  // outstanding. Caller must hold mutex_.
+  Address::sequence_type nextSequenceNumber();
 
   // Pending connections.
   //
